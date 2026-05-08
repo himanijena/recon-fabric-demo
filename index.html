@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EPM Recon Fabric Demo</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: #f6f8fb; color: #1f2937; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+    .header { background: #0f172a; color: white; padding: 20px; border-radius: 10px; }
+    .header h1 { margin: 0 0 8px 0; font-size: 24px; }
+    .header p { margin: 0; opacity: 0.9; }
+    .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .card { background: white; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .card h3 { margin: 0; font-size: 13px; color: #64748b; text-transform: uppercase; letter-spacing: .5px; }
+    .card .value { margin-top: 8px; font-size: 22px; font-weight: bold; }
+    .section { margin-top: 16px; }
+    .section h2 { margin: 0 0 10px 0; font-size: 18px; }
+    table { width: 100%; border-collapse: collapse; background: white; border-radius: 10px; overflow: hidden; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 10px; text-align: left; font-size: 14px; }
+    th { background: #f1f5f9; }
+    .pill { display: inline-block; padding: 4px 8px; border-radius: 999px; font-size: 12px; background: #e2e8f0; }
+    .controls { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+    select { padding: 8px; border-radius: 8px; border: 1px solid #cbd5e1; }
+    .evidence { background: #111827; color: #e5e7eb; padding: 14px; border-radius: 10px; white-space: pre-wrap; max-height: 420px; overflow: auto; }
+    @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>EPM Recon Fabric — Data Validation Demo</h1>
+      <p>Demo built from sample variance and evidence files.</p>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Total Lines Compared</h3>
+        <div class="value" id="totalLines">-</div>
+      </div>
+      <div class="card">
+        <h3>Lines Breaching Tolerance</h3>
+        <div class="value" id="breaches">-</div>
+      </div>
+      <div class="card">
+        <h3>Lines Within Tolerance</h3>
+        <div class="value" id="withinTol">-</div>
+      </div>
+      <div class="card">
+        <h3>Tie-Out %</h3>
+        <div class="value" id="tieOutPct">-</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Variance Distribution by Category</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Category</th>
+            <th>Count</th>
+            <th>Aggregate Impact ($)</th>
+          </tr>
+        </thead>
+        <tbody id="categoryBody"></tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2>Variance Listing</h2>
+      <div class="controls">
+        <label for="categoryFilter">Filter by category:</label>
+        <select id="categoryFilter">
+          <option value="ALL">ALL</option>
+        </select>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Variance ID</th>
+            <th>Entity</th>
+            <th>Account</th>
+            <th>Category</th>
+            <th>Confidence</th>
+            <th>Delta ERP→FCC</th>
+            <th>Review Required</th>
+          </tr>
+        </thead>
+        <tbody id="varianceBody"></tbody>
+      </table>
+    </div>
+
+    <div class="section">
+      <h2>Evidence Pack Preview</h2>
+      <div class="evidence" id="evidenceText">Loading...</div>
+    </div>
+  </div>
+
+  <script>
+    const DEMO_TOTAL_LINES = 128; // from your evidence sample
+
+    function parseCSV(text) {
+      const lines = text.trim().split("\n");
+      const headers = lines[0].split(",");
+      return lines.slice(1).map(line => {
+        const cols = line.split(",");
+        const row = {};
+        headers.forEach((h, i) => row[h.trim()] = (cols[i] || "").trim());
+        return row;
+      });
+    }
+
+    function formatMoney(n) {
+      return Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function render(rows) {
+      const breaches = rows.length;
+      const withinTol = DEMO_TOTAL_LINES - breaches;
+      const pct = ((withinTol / DEMO_TOTAL_LINES) * 100).toFixed(3);
+
+      document.getElementById("totalLines").textContent = DEMO_TOTAL_LINES.toLocaleString();
+      document.getElementById("breaches").textContent = breaches.toLocaleString();
+      document.getElementById("withinTol").textContent = withinTol.toLocaleString();
+      document.getElementById("tieOutPct").textContent = pct + "%";
+
+      const categories = {};
+      rows.forEach(r => {
+        const c = r.classification_category || "UNKNOWN";
+        const impact = Math.abs(Number(r.delta_erp_vs_fcc || 0));
+        if (!categories[c]) categories[c] = { count: 0, impact: 0 };
+        categories[c].count += 1;
+        categories[c].impact += impact;
+      });
+
+      const categoryBody = document.getElementById("categoryBody");
+      categoryBody.innerHTML = "";
+      Object.keys(categories).sort().forEach(c => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><span class="pill">${c}</span></td>
+          <td>${categories[c].count}</td>
+          <td>${formatMoney(categories[c].impact)}</td>
+        `;
+        categoryBody.appendChild(tr);
+      });
+
+      const filter = document.getElementById("categoryFilter");
+      const current = filter.value || "ALL";
+      const allCats = ["ALL", ...Object.keys(categories).sort()];
+      filter.innerHTML = allCats.map(c => `<option value="${c}" ${c===current?'selected':''}>${c}</option>`).join("");
+
+      function drawVarianceTable(cat) {
+        const varianceBody = document.getElementById("varianceBody");
+        varianceBody.innerHTML = "";
+        rows
+          .filter(r => cat === "ALL" || r.classification_category === cat)
+          .forEach(r => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td>${r.variance_id}</td>
+              <td>${r.entity}</td>
+              <td>${r.account}</td>
+              <td><span class="pill">${r.classification_category}</span></td>
+              <td>${r.classification_confidence}</td>
+              <td>${formatMoney(r.delta_erp_vs_fcc)}</td>
+              <td>${r.human_review_required}</td>
+            `;
+            varianceBody.appendChild(tr);
+          });
+      }
+
+      drawVarianceTable(current);
+      filter.onchange = (e) => drawVarianceTable(e.target.value);
+    }
+
+    async function init() {
+      const [csvText, mdText] = await Promise.all([
+        fetch("sample_variances.csv").then(r => r.text()),
+        fetch("sample_evidence_pack.md").then(r => r.text())
+      ]);
+
+      const rows = parseCSV(csvText);
+      render(rows);
+      document.getElementById("evidenceText").textContent = mdText;
+    }
+
+    init().catch(err => {
+      document.getElementById("evidenceText").textContent = "Error loading files: " + err.message;
+    });
+  </script>
+</body>
+</html>
